@@ -30,7 +30,18 @@ cd BEHAVIOR-1K
 # Run the setup script
 ./setup.sh --new-env --omnigibson --bddl --joylo --dataset
 ```
-
+### Replay
+```bash
+conda activate behavior
+ python OmniGibson/omnigibson/learning/eval.py \
+    policy=replay \
+    task.name=turning_on_radio \
+    eval_on_train_instances=true \
+    eval_instance_ids=\[\1] \
+    log_path=$LOG_PATH \
+    model.demo_path=/home/lingxiao/data/projects/lingxiao/DATASET/2025-challenge-demos/data/task-0000/episode_00000020.parquet
+# .parquet id should be (eval_instance_ids + 1)*10
+```
 ### Windows
 ```powershell
 # Clone the latest stable release (recommended)
@@ -40,6 +51,7 @@ cd BEHAVIOR-1K
 # Run the setup script
 .\setup.ps1 -NewEnv -OmniGibson -BDDL -JoyLo -Dataset
 ```
+
 
 > **Development Branch**: If you want the latest development features (potentially less stable), clone the main branch instead:
 > ```bash

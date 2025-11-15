@@ -2,6 +2,7 @@ import os
 import random
 import re
 from collections import defaultdict
+from importlib import resources as importlib_resources
 from copy import deepcopy
 
 import bddl
@@ -10,7 +11,7 @@ import torch as th
 from bddl.activity import get_goal_conditions, get_ground_goal_state_options, get_initial_conditions
 from bddl.backend_abc import BDDLBackend
 from bddl.condition_evaluation import Negation
-from bddl.config import get_definition_filename
+from bddl.config import ACTIVITY_CONFIGS_PATH, get_definition_filename
 from bddl.logic_base import AtomicFormula, BinaryAtomicFormula, UnaryAtomicFormula
 from bddl.object_taxonomy import ObjectTaxonomy
 
@@ -264,7 +265,68 @@ KINEMATIC_STATES_BDDL = frozenset([state.__name__.lower() for state in _KINEMATI
 
 # BEHAVIOR-related
 OBJECT_TAXONOMY = ObjectTaxonomy()
-BEHAVIOR_ACTIVITIES = sorted(os.listdir(os.path.join(os.path.dirname(bddl.__file__), "activity_definitions")))
+
+
+def _get_bddl_activity_names():
+    """
+    Locate the directory that stores the BDDL activity definitions.
+
+    Newer BDDL versions are distributed as namespace packages, which means the package may not expose
+    ``__file__``.  Instead of relying on that attribute, look through the candidate paths that Python
+    uses to load the module and return the activities once the directory is found.
+    """
+
+    # Primary source of truth provided by the BDDL package itself.
+    try:
+        if os.path.isdir(ACTIVITY_CONFIGS_PATH):
+            activities = [
+                entry
+                for entry in os.listdir(ACTIVITY_CONFIGS_PATH)
+                if os.path.isdir(os.path.join(ACTIVITY_CONFIGS_PATH, entry))
+            ]
+            if activities:
+                return sorted(activities)
+    except Exception:
+        pass
+
+    try:
+        activity_traversable = importlib_resources.files(bddl).joinpath("activity_definitions")
+        return sorted(child.name for child in activity_traversable.iterdir() if child.is_dir())
+    except Exception:
+        # Fall through to manual path discovery below.
+        pass
+
+    search_roots = []
+
+    module_file = getattr(bddl, "__file__", None)
+    if module_file:
+        search_roots.append(os.path.dirname(module_file))
+
+    module_paths = getattr(bddl, "__path__", None)
+    if module_paths:
+        search_roots.extend(list(module_paths))
+
+    for root in search_roots:
+        activity_dir = os.path.join(root, "activity_definitions")
+        if os.path.isdir(activity_dir):
+            return sorted(
+                entry for entry in os.listdir(activity_dir) if os.path.isdir(os.path.join(activity_dir, entry))
+            )
+
+    # As a final fallback, use the manifest shipped with BDDL.
+    try:
+        manifest = importlib_resources.files(bddl).joinpath("activity_manifest.txt")
+        with manifest.open("r") as f:
+            activities = [line.strip() for line in f if line.strip()]
+            if activities:
+                return sorted(activities)
+    except Exception:
+        pass
+
+    raise RuntimeError("Unable to locate BDDL activity_definitions directory. Is BDDL installed correctly?")
+
+
+BEHAVIOR_ACTIVITIES = _get_bddl_activity_names()
 
 
 def _populate_input_output_objects_systems(og_recipe, input_synsets, output_synsets):

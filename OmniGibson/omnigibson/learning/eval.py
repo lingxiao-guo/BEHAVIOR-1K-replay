@@ -44,6 +44,7 @@ from typing import Any, Tuple, List
 m = create_module_macros(module_path=__file__)
 m.NUM_EVAL_EPISODES = 1
 m.NUM_EVAL_INSTANCES = 10
+m.NUM_TRAIN_INSTANCES = 200
 
 
 # set global variables to boost performance
@@ -364,23 +365,43 @@ if __name__ == "__main__":
         video_path = Path(config.log_path).expanduser() / "videos"
         video_path.mkdir(parents=True, exist_ok=True)
     # get run instances
-    instances_to_run = (
-        config.eval_instance_ids if config.eval_instance_ids is not None else set(range(m.NUM_EVAL_INSTANCES))
-    )
-    assert set(instances_to_run).issubset(
-        set(range(m.NUM_EVAL_INSTANCES))
-    ), f"eval instance ids must be in range({m.NUM_EVAL_INSTANCES})"
-    # load csv file
-    task_instance_csv_path = os.path.join(
-        gm.DATA_PATH, "2025-challenge-task-instances", "metadata", "test_instances.csv"
-    )
-    with open(task_instance_csv_path, "r") as f:
-        lines = list(csv.reader(f))[1:]
-    assert (
-        lines[TASK_NAMES_TO_INDICES[config.task.name]][1] == config.task.name
-    ), f"Task name from config {config.task.name} does not match task name from csv {lines[TASK_NAMES_TO_INDICES[config.task.name]][1]}"
-    test_instances = lines[TASK_NAMES_TO_INDICES[config.task.name]][2].strip().split(",")
-    instances_to_run = [int(test_instances[i]) for i in instances_to_run]
+    if config.eval_on_train_instances:
+        logger.info(
+            "You are evaluating on training instances, set eval_on_train_instances to False for test instances."
+        )
+        task_idx = TASK_NAMES_TO_INDICES[config.task.name]
+        with open(os.path.join(gm.DATA_PATH, "2025-challenge-task-instances", "metadata", "episodes.jsonl"), "r") as f:
+            episodes = [json.loads(line) for line in f]
+        train_instances = []
+        for episode in episodes:
+            if episode["episode_index"] // 1e4 == task_idx:
+                instance_id = int((episode["episode_index"] // 10) % 1e3)
+                train_instances.append(instance_id)
+        if config.eval_instance_ids is not None:
+            assert set(config.eval_instance_ids).issubset(
+                set(range(m.NUM_TRAIN_INSTANCES))
+            ), f"eval instance ids must be in range({m.NUM_TRAIN_INSTANCES})"
+            instances_to_run = [train_instances[i] for i in config.eval_instance_ids]
+        else:
+            instances_to_run = train_instances
+    else:
+        instances_to_run = (
+            config.eval_instance_ids if config.eval_instance_ids is not None else list(range(m.NUM_EVAL_INSTANCES))
+        )
+        assert set(instances_to_run).issubset(
+            set(range(m.NUM_EVAL_INSTANCES))
+        ), f"eval instance ids must be in range({m.NUM_EVAL_INSTANCES})"
+        # load csv file
+        task_instance_csv_path = os.path.join(
+            gm.DATA_PATH, "2025-challenge-task-instances", "metadata", "test_instances.csv"
+        )
+        with open(task_instance_csv_path, "r") as f:
+            lines = list(csv.reader(f))[1:]
+        assert (
+            lines[TASK_NAMES_TO_INDICES[config.task.name]][1] == config.task.name
+        ), f"Task name from config {config.task.name} does not match task name from csv {lines[TASK_NAMES_TO_INDICES[config.task.name]][1]}"
+        test_instances = lines[TASK_NAMES_TO_INDICES[config.task.name]][2].strip().split(",")
+        instances_to_run = [int(test_instances[i]) for i in instances_to_run]
     # establish metrics
     metrics = {}
     metrics_path = Path(config.log_path).expanduser() / "metrics"

@@ -1,0 +1,9 @@
+# @package _global_
+
+policy_name: replay
+
+model:
+  _target_: omnigibson.learning.policies.ReplayPolicy
+  demo_path: /home/lingxiao/data/projects/lingxiao/DATASET/2025-challenge-demos/data/task-0000/episode_00000010.parquet
+  action_key: action
+  repeat_last_action: true

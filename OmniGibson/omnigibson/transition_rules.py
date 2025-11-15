@@ -11,6 +11,8 @@ import bddl
 import networkx as nx
 import torch as th
 
+from importlib import resources as importlib_resources
+
 import omnigibson as og
 from omnigibson.macros import gm
 import omnigibson.utils.transform_utils as T
@@ -74,6 +76,58 @@ _JSON_FILES_TO_RULES = {
 }
 # Global dicts that will contain mappings
 REGISTERED_RULES = dict()
+
+
+def _get_bddl_package_dir():
+    module_file = getattr(bddl, "__file__", None)
+    if module_file:
+        return os.path.dirname(module_file)
+    module_paths = getattr(bddl, "__path__", None)
+    if module_paths:
+        return module_paths[0]
+    raise RuntimeError("Unable to determine BDDL installation path.")
+
+
+def _get_repo_bddl_dir():
+    """
+    When BEHAVIOR-1K is checked out locally, we can fall back to the bundled BDDL repository
+    inside the workspace.  This allows us to access data files even if the pip-installed
+    BDDL distribution does not ship them.
+    """
+
+    og_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    candidate = os.path.join(og_root, "bddl", "bddl")
+    return candidate if os.path.isdir(candidate) else None
+
+
+def _load_bddl_json(*relative_path):
+    """
+    Load a JSON file that ships with the BDDL package.  Falls back to file-system paths when namespace
+    packaging or zipimport prevents direct file access.
+    """
+
+    try:
+        resource = importlib_resources.files(bddl)
+        for segment in relative_path:
+            resource = resource.joinpath(segment)
+        with resource.open("r") as f:
+            return json.load(f)
+    except (FileNotFoundError, ModuleNotFoundError, AttributeError):
+        pass
+
+    file_path = os.path.join(_get_bddl_package_dir(), *relative_path)
+    if os.path.exists(file_path):
+        with open(file_path, "r") as f:
+            return json.load(f)
+
+    repo_dir = _get_repo_bddl_dir()
+    if repo_dir:
+        file_path = os.path.join(repo_dir, *relative_path)
+        if os.path.exists(file_path):
+            with open(file_path, "r") as f:
+                return json.load(f)
+
+    return None
 
 
 class TransitionRuleAPI:
@@ -2603,14 +2657,15 @@ class CookingSystemRule(CookingRule):
 
 def import_recipes():
     for json_file, rule_names in _JSON_FILES_TO_RULES.items():
-        recipe_fpath = os.path.join(
-            os.path.dirname(bddl.__file__), "generated_data", "transition_map", "tm_jsons", json_file
-        )
-        if not os.path.exists(recipe_fpath):
-            log.warning(f"Cannot find recipe file at {recipe_fpath}. Skipping importing recipes.")
-
-        with open(recipe_fpath, "r") as f:
-            rule_recipes = json.load(f)
+        rule_recipes = _load_bddl_json("generated_data", "transition_map", "tm_jsons", json_file)
+        if rule_recipes is None:
+            log.warning(
+                "Cannot locate recipe file %s inside the installed BDDL package. "
+                "Skipping recipe import for %s.",
+                json_file,
+                ", ".join(rule_names),
+            )
+            continue
 
         for rule_name in rule_names:
             rule = REGISTERED_RULES[rule_name]
